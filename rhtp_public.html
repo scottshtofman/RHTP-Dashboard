@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AUVSI · Rural Health Autonomy Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #F5F4F0;
+    --surface: #FFFFFF;
+    --border: #E2E0D9;
+    --border-light: #EDECEA;
+    --text: #1A1917;
+    --text-2: #4A4845;
+    --text-3: #8C8A85;
+    --teal: #1D9E75;
+    --green: #5A9E1D;
+    --amber: #C07B0A;
+    --red: #B83030;
+    --blue: #1B5FA5;
+    --score5: #0F8060;
+    --score4: #5A9E1D;
+    --score3: #C07B0A;
+    --score2: #A09E99;
+    --score1: #D0CEC9;
+    --font: 'DM Sans', system-ui, sans-serif;
+    --mono: 'DM Mono', monospace;
+  }
+  html { font-family: var(--font); background: var(--bg); color: var(--text); font-size: 14px; }
+  body { min-height: 100vh; }
+
+  /* LAYOUT */
+  .shell { display: grid; grid-template-rows: auto 1fr; min-height: 100vh; }
+  .header { background: #1A1917; color: #F5F4F0; padding: 20px 28px; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  .header-left { }
+  .header-eyebrow { font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; color: #888580; text-transform: uppercase; margin-bottom: 5px; }
+  .header-title { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
+  .header-sub { font-size: 12px; color: #888580; margin-top: 4px; }
+  .header-stats { display: flex; gap: 24px; }
+  .hstat { text-align: right; }
+  .hstat-val { font-size: 28px; font-weight: 300; line-height: 1; }
+  .hstat-val.teal { color: #3DD68C; }
+  .hstat-val.amber { color: #F5C563; }
+  .hstat-val.red { color: #F08080; }
+  .hstat-label { font-family: var(--mono); font-size: 9px; color: #666360; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 2px; }
+
+  /* TABS */
+  .tab-bar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 28px; display: flex; gap: 0; }
+  .tab-btn { padding: 13px 16px; font-size: 12.5px; font-weight: 400; border: none; background: none; cursor: pointer; color: var(--text-3); border-bottom: 2px solid transparent; transition: color 0.15s, border-color 0.15s; font-family: var(--font); }
+  .tab-btn.active { color: var(--text); border-bottom-color: var(--text); font-weight: 500; }
+  .tab-btn:hover:not(.active) { color: var(--text-2); }
+
+  /* CONTENT */
+  .content { padding: 20px 28px; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* MAP TAB */
+  .map-layout { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+  .map-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .map-wrap svg { display: block; width: 100%; height: auto; }
+  .map-legend { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--border-light); flex-wrap: wrap; }
+  .leg-item { display: flex; gap: 5px; align-items: center; }
+  .leg-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+  .leg-label { font-size: 10.5px; color: var(--text-3); font-family: var(--mono); }
+  .map-note { font-size: 11px; color: var(--text-3); text-align: center; padding: 6px 0 0; }
+
+  /* DETAIL PANEL */
+  .detail-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-height: 440px; overflow-y: auto; max-height: 580px; }
+  .detail-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 440px; gap: 10px; }
+  .detail-empty-icon { width: 36px; height: 36px; border-radius: 50%; background: var(--bg); display: flex; align-items: center; justify-content: center; font-size: 16px; color: var(--text-3); }
+  .detail-empty p { font-size: 12px; color: var(--text-3); text-align: center; max-width: 200px; line-height: 1.5; }
+  .detail-inner { padding: 16px; }
+  .detail-head { margin-bottom: 12px; }
+  .detail-meta { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+  .detail-state { font-family: var(--mono); font-size: 10px; font-weight: 500; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.08em; }
+  .detail-title { font-size: 13.5px; font-weight: 500; color: var(--text); line-height: 1.4; }
+  .detail-org { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+  .detail-desc { font-size: 12.5px; color: var(--text-2); line-height: 1.6; margin-bottom: 12px; }
+
+  .detail-block { background: var(--bg); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; }
+  .detail-block-label { font-family: var(--mono); font-size: 9.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 4px; }
+  .detail-block p { font-size: 12px; color: var(--text); line-height: 1.55; }
+
+  .opp-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 12px; }
+  .opp-chip { font-size: 10.5px; padding: 2px 8px; border-radius: 4px; background: #EBF2FA; color: #1B5FA5; border: 0.5px solid #C5D9F0; }
+
+  .links-section { }
+  .links-label { font-family: var(--mono); font-size: 9.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 7px; }
+  .link-chip { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 6px; border: 0.5px solid var(--border); background: var(--surface); text-decoration: none; margin-bottom: 5px; transition: border-color 0.12s, background 0.12s; }
+  .link-chip:hover { border-color: var(--text-3); background: var(--bg); }
+  .link-chip-top { display: flex; gap: 7px; align-items: center; }
+  .link-type { font-family: var(--mono); font-size: 9px; font-weight: 500; padding: 1px 5px; border-radius: 3px; flex-shrink: 0; }
+  .link-type.page { background: #E8F0FA; color: #1B5FA5; }
+  .link-type.pdf  { background: #FAEBEB; color: #B83030; }
+  .link-type.news { background: #FDF3E2; color: #C07B0A; }
+  .link-label { font-size: 11.5px; font-weight: 500; color: #1B5FA5; line-height: 1.3; }
+  .link-note { font-size: 10.5px; color: var(--text-3); line-height: 1.3; padding-left: 32px; }
+
+  /* SCORE & BADGES */
+  .score-bar { display: flex; gap: 2px; align-items: center; }
+  .score-dot { width: 8px; height: 8px; border-radius: 2px; }
+  .score-num { font-family: var(--mono); font-size: 10.5px; font-weight: 500; margin-left: 3px; }
+  .pri-badge { font-size: 10.5px; font-weight: 500; padding: 2px 7px; border-radius: 4px; }
+  .pri-badge.High { background: #FCEBEB; color: #B83030; border: 0.5px solid #F09595; }
+  .pri-badge.Medium { background: #FDF3E2; color: #C07B0A; border: 0.5px solid #F5C77A; }
+  .pri-badge.Low { background: #F1EFE8; color: #6A6865; border: 0.5px solid #C8C6C0; }
+  .tag-chip { font-family: var(--mono); font-size: 9.5px; font-weight: 500; padding: 2px 6px; border-radius: 3px; }
+
+  /* TOOLTIP */
+  #tooltip { position: fixed; pointer-events: none; background: #1A1917; color: #F5F4F0; border-radius: 5px; padding: 7px 11px; font-size: 12px; z-index: 100; display: none; box-shadow: 0 3px 12px rgba(0,0,0,0.18); }
+  #tooltip .tt-score { font-family: var(--mono); font-size: 10px; margin-top: 2px; }
+
+  /* PROJECTS TAB */
+  .filter-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .filter-bar select, .filter-bar input[type=range] { padding: 5px 9px; font-size: 11.5px; border: 0.5px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text); font-family: var(--font); cursor: pointer; }
+  .filter-label { font-size: 11px; color: var(--text-3); }
+  .filter-count { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+  .projects-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .proj-card { background: var(--surface); border: 0.5px solid var(--border); border-radius: 8px; padding: 14px 16px; cursor: pointer; transition: border-color 0.12s, box-shadow 0.12s; }
+  .proj-card:hover { border-color: var(--text-3); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+  .proj-meta { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-bottom: 5px; }
+  .proj-state { font-family: var(--mono); font-size: 10px; font-weight: 500; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.06em; }
+  .proj-name { font-size: 13px; font-weight: 500; color: var(--text); line-height: 1.35; margin-bottom: 6px; }
+  .proj-desc { font-size: 11.5px; color: var(--text-2); line-height: 1.55; margin-bottom: 8px; }
+  .proj-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 7px; }
+  .proj-cta { font-size: 10.5px; color: var(--blue); }
+
+  /* SYNTHESIS TAB */
+  .synth-alert { background: #EBF2FA; border: 0.5px solid #C5D9F0; border-radius: 8px; padding: 14px 18px; margin-bottom: 16px; }
+  .synth-alert-label { font-family: var(--mono); font-size: 9.5px; color: #1B5FA5; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 5px; }
+  .synth-alert p { font-size: 13px; color: var(--text); line-height: 1.65; }
+  .synth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .synth-card { background: var(--surface); border: 0.5px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+  .synth-card-label { font-family: var(--mono); font-size: 9.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 10px; }
+  .top-state-item { margin-bottom: 11px; cursor: pointer; }
+  .top-state-item:hover .ts-name { text-decoration: underline; }
+  .ts-name { font-family: var(--mono); font-size: 12px; font-weight: 500; color: #1B5FA5; }
+  .ts-reason { font-size: 11.5px; color: var(--text-2); line-height: 1.4; margin-top: 2px; }
+  .trend-item { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 9px; }
+  .trend-bullet { color: var(--text-3); font-size: 9px; margin-top: 4px; flex-shrink: 0; }
+  .trend-text { font-size: 12px; color: var(--text); line-height: 1.5; }
+  .actions-card { background: var(--surface); border: 0.5px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+  .action-item { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 11px; }
+  .action-num { font-family: var(--mono); font-size: 10px; font-weight: 500; color: var(--text-3); flex-shrink: 0; margin-top: 2px; min-width: 20px; }
+  .action-text { font-size: 12.5px; color: var(--text); line-height: 1.55; }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* STATE PATH HOVER */
+  path.state-path { transition: opacity 0.1s; }
+  path.state-path:hover { opacity: 0.85; }
+
+  @media (max-width: 900px) {
+    .map-layout { grid-template-columns: 1fr; }
+    .detail-panel { min-height: auto; max-height: none; }
+    .projects-grid { grid-template-columns: 1fr; }
+    .synth-grid { grid-template-columns: 1fr; }
+    .header { flex-direction: column; align-items: flex-start; gap: 12px; }
+    .header-stats { gap: 16px; }
+    .hstat { text-align: left; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="header">
+    <div class="header-left">
+      <div class="header-eyebrow">AUVSI Intelligence · Autonomy Policy</div>
+      <div class="header-title">Rural Health Autonomy Dashboard</div>
+      <div class="header-sub">Rural Health Transformation Program &nbsp;·&nbsp; All 50 States &nbsp;·&nbsp; CMS Dec 2025 Awards</div>
+    </div>
+    <div class="header-stats" id="hstats"></div>
+  </div>
+  <div>
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="showTab('map')">Map</button>
+      <button class="tab-btn" onclick="showTab('projects')">Projects</button>
+      <button class="tab-btn" onclick="showTab('synthesis')">Synthesis</button>
+    </div>
+    <div class="content">
+      <div id="tab-map" class="tab-panel active">
+        <div class="map-layout">
+          <div>
+            <div class="map-wrap">
+              <svg id="us-map" viewBox="0 0 900 520"></svg>
+              <div class="map-legend">
+                <div class="leg-item"><div class="leg-swatch" style="background:var(--score5)"></div><span class="leg-label">5 Direct autonomy</span></div>
+                <div class="leg-item"><div class="leg-swatch" style="background:var(--score4)"></div><span class="leg-label">4 Strong adjacent</span></div>
+                <div class="leg-item"><div class="leg-swatch" style="background:var(--score3)"></div><span class="leg-label">3 Moderate</span></div>
+                <div class="leg-item"><div class="leg-swatch" style="background:var(--score2)"></div><span class="leg-label">2 Weak</span></div>
+                <div class="leg-item"><div class="leg-swatch" style="background:#E4E2DC;border:0.5px solid var(--border)"></div><span class="leg-label">No data</span></div>
+              </div>
+            </div>
+            <div class="map-note">Click any state to view project details and source documents</div>
+          </div>
+          <div class="detail-panel" id="detail-panel">
+            <div class="detail-empty">
+              <div class="detail-empty-icon">▼</div>
+              <p>Click a state on the map to view project details and source documents</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="tab-projects" class="tab-panel">
+        <div class="filter-bar">
+          <select id="f-priority" onchange="applyFilters()">
+            <option value="All">All priorities</option>
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Low">Low</option>
+          </select>
+          <select id="f-tag" onchange="applyFilters()">
+            <option value="All">All tags</option>
+          </select>
+          <span class="filter-label">Min score</span>
+          <input type="range" id="f-score" min="1" max="5" value="1" oninput="document.getElementById('f-score-val').textContent=this.value;applyFilters()">
+          <span class="filter-label" id="f-score-val">1</span>
+          <span class="filter-count" id="proj-count"></span>
+        </div>
+        <div class="projects-grid" id="projects-grid"></div>
+      </div>
+      <div id="tab-synthesis" class="tab-panel" id="tab-synthesis">
+        <div id="synth-content"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="tooltip"></div>
+
+<script>
+const FIPS={"01":"Alabama","02":"Alaska","04":"Arizona","05":"Arkansas","06":"California","08":"Colorado","09":"Connecticut","10":"Delaware","12":"Florida","13":"Georgia","15":"Hawaii","16":"Idaho","17":"Illinois","18":"Indiana","19":"Iowa","20":"Kansas","21":"Kentucky","22":"Louisiana","23":"Maine","24":"Maryland","25":"Massachusetts","26":"Michigan","27":"Minnesota","28":"Mississippi","29":"Missouri","30":"Montana","31":"Nebraska","32":"Nevada","33":"New Hampshire","34":"New Jersey","35":"New Mexico","36":"New York","37":"North Carolina","38":"North Dakota","39":"Ohio","40":"Oklahoma","41":"Oregon","42":"Pennsylvania","44":"Rhode Island","45":"South Carolina","46":"South Dakota","47":"Tennessee","48":"Texas","49":"Utah","50":"Vermont","51":"Virginia","53":"Washington","54":"West Virginia","55":"Wisconsin","56":"Wyoming"};
+
+function scoreColor(s){return s>=5?"#0F8060":s>=4?"#5A9E1D":s>=3?"#C07B0A":s>=2?"#A09E99":"#D0CEC9";}
+
+const TAG_COLORS={DRONE_DELIVERY:"#185FA5",GROUND_ROBOTICS:"#0F6E56",AUTONOMOUS_LOGISTICS:"#7A4400",REMOTE_OPERATIONS:"#534AB7",DATA_INFRASTRUCTURE:"#5F5E5A",RURAL_ACCESS:"#3B6D11",EMERGENCY_RESPONSE:"#A32D2D",HOSPITAL_NETWORK:"#3C3489",SUPPLY_CHAIN:"#0C447C",PUBLIC_HEALTH:"#633806",WORKFORCE:"#444441"};
+
+const CMS_ABS={label:"CMS State Project Abstracts (all 50 states)",url:"https://www.cms.gov/files/document/rht-program-state-provided-abstracts.pdf",type:"pdf",note:"Full application abstracts, Dec 2025"};
+const CMS_SPOT={label:"CMS 50-State Spotlights",url:"https://www.cms.gov/files/document/rural-health-transformation-50-state-spotlights.pdf",type:"pdf",note:"FY26 award amounts and program summaries"};
+const BPC={label:"BPC: Technology Innovation in RHTP",url:"https://bipartisanpolicy.org/explainer/advancing-technology-innovation-through-the-rural-health-transformation-program/",type:"news",note:"Autonomy and robotics use cases across states"};
+
+const STATE_LINKS={
+  "Alaska":[
+    {label:"Alaska DOH RHTP Program Page",url:"https://health.alaska.gov/en/education/rural-health-transformation-program/",type:"page",note:"Includes drone delivery initiative and award details"},
+    {label:"Alaska Project Narrative PDF",url:"https://health.alaska.gov/media/bxangqdz/alaska-rhtp-project-narrative-and-supporting-documents.pdf",type:"pdf",note:"Initiative 6: Spark Technology & Innovation (drone delivery)"},
+    {label:"Alaska RHTP Initiatives Overview",url:"https://health.alaska.gov/media/chikqoco/ak-rhtp-initiatives.pdf",type:"pdf",note:"Drone pharmacy delivery explicitly named"}
+  ],
+  "North Dakota":[
+    {label:"ND HHS Rural Health Transformation Page",url:"https://www.hhs.nd.gov/rural-health-transformation",type:"page",note:"Application documents and appendices"},
+    {label:"ND Project Narrative PDF",url:"https://www.hhs.nd.gov/sites/www/files/documents/nd-rhtp-project-narrative.pdf",type:"pdf",note:"Technology and EMS modernization sections"},
+    {label:"NPUASTS: BVLOS Medical Drone Delivery",url:"https://www.npuasts.com",type:"news",note:"Vantis statewide BVLOS network; medical delivery demos"},
+    {label:"GovTech: Project RuralReach Drone Testing",url:"https://www.govtech.com/transportation/north-dakota-research-project-takes-drones-to-rural-america",type:"news",note:"ISight, Censys, Botlink BVLOS pilots"}
+  ],
+  "Texas":[
+    {label:"Rural Texas Strong Program Page",url:"https://pfd.hhs.texas.gov/rural-health-transformation-program",type:"page",note:"Initiative descriptions and procurement notices"},
+    {label:"Rural Texas Strong Project Narrative (revised)",url:"https://pfd.hhs.texas.gov/sites/default/files/documents/rural-hlth-prgm/bdgt-prd-1-rvsd-prjt-narr.pdf",type:"pdf",note:"AI and technology sections; 4.7M rural residents"}
+  ],
+  "Georgia":[
+    {label:"Georgia GREAT Health RHTP Page",url:"https://dch.georgia.gov",type:"page",note:"Georgia DCH; GREAT Health initiative lead"},
+    {label:"BPC: Georgia Surgical Robotics Metric",url:"https://bipartisanpolicy.org/explainer/advancing-technology-innovation-through-the-rural-health-transformation-program/",type:"news",note:"Georgia named as surgical robot outcome example"}
+  ],
+  "Alabama":[
+    {label:"Alabama RHTP: Telerobotic Ultrasound Initiative",url:"https://www.cms.gov/files/document/rural-health-transformation-50-state-spotlights.pdf",type:"pdf",note:"CMS spotlight cites telerobotic ultrasound and labor/delivery carts"}
+  ],
+  "Iowa":[
+    {label:"Iowa HHS RHTP Information",url:"https://hhs.iowa.gov",type:"page",note:"Iowa Tech Catalyst Fund RFP expected mid-2026"}
+  ],
+  "Kansas":[
+    {label:"Kansas DHSS RHTP",url:"https://www.kdhe.ks.gov",type:"page",note:"Emerging tech vetting panel; new transportation models"}
+  ],
+  "Utah":[
+    {label:"Utah DHHS RHTP",url:"https://health.utah.gov",type:"page",note:"RHTP awardee and eIPP lead consortium member"},
+    {label:"FAA eIPP Selectees",url:"https://www.faa.gov/uas/programs_partnerships/eIPP",type:"page",note:"Utah DOT consortium; Plains of Oklahoma testing footprint"}
+  ],
+  "Oklahoma":[
+    {label:"Oklahoma OSDH RHTP",url:"https://oklahoma.gov/health",type:"page",note:"Health IT modernization; eIPP corridor overlap"}
+  ]
+};
+
+function getLinks(state){
+  const specific=STATE_LINKS[state]||[];
+  return [...specific, CMS_ABS, CMS_SPOT, BPC];
+}
+
+const PROJECTS=[
+{state:"Alaska",projectName:"Alaska RHTP: Spark Technology & Innovation — Drone Pharmacy Delivery",leadOrg:"Alaska Department of Health",fundingAmount:"$272M (FY26)",descriptionShort:"Explicitly pilots drone delivery for pharmacy logistics, remote dispensing units, and portable diagnostics in roadless Alaskan communities. Consumer wearables, AI, and 'new delivery modalities' are named in the CMS spotlight.",primaryUseCase:"Drone delivery for pharmaceutical logistics in roadless communities",autonomyScore:5,primaryTags:["DRONE_DELIVERY","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","SUPPLY_CHAIN","PUBLIC_HEALTH"],whyItMatters:"Alaska explicitly names drone delivery as a funded RHTP modality — the only state in the program to do so. Highest-probability near-term procurement state for AUVSI drone delivery members.",opportunityTypes:["Pilot Program Insertion","Vendor Matching","Policy Engagement"],recommendedAction:"Connect AUVSI drone delivery members with Alaska DOH procurement contacts immediately. Roadless communities are the textbook BVLOS medical delivery use case. FY26 funds must be obligated by October 2026.",priority:"High"},
+{state:"North Dakota",projectName:"North Dakota RHTP: BVLOS-Integrated Rural Health",leadOrg:"North Dakota Health and Human Services",fundingAmount:"$199M (FY26)",descriptionShort:"Builds on the Vantis statewide BVLOS network (only one in the U.S.) and Project RuralReach, which has completed landmark BVLOS medical drone delivery demonstrations. RHTP funds create a scale-up pathway.",primaryUseCase:"BVLOS drone delivery integrated with Vantis statewide UTM network",autonomyScore:5,primaryTags:["DRONE_DELIVERY","DATA_INFRASTRUCTURE"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Most operationally advanced state for drone integration into rural health delivery. Vantis is the only statewide BVLOS network in the U.S. and Project RuralReach has already delivered medical supplies via drone.",opportunityTypes:["Pilot Program Insertion","Policy Engagement","Standards / Regulatory Support"],recommendedAction:"Use North Dakota Vantis operational data as primary evidence for AUVSI Part 108 BVLOS rulemaking and CMS reimbursement framework advocacy.",priority:"High"},
+{state:"Georgia",projectName:"GREAT Health: Surgical Robotics & Technology Innovation",leadOrg:"Georgia Department of Community Health",fundingAmount:"$219M (FY26)",descriptionShort:"Eight technology-based strategies including robotics, AI, and EMR innovation. CMS spotlight explicitly names 'increased procedures performed by surgical robots in rural hospitals' as a measurable outcome.",primaryUseCase:"Surgical robotics deployment in rural hospitals; AI-enabled care delivery",autonomyScore:5,primaryTags:["GROUND_ROBOTICS","REMOTE_OPERATIONS"],secondaryTags:["HOSPITAL_NETWORK","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"The only state with surgical robot deployment as an explicit, measurable RHTP outcome metric. Direct and immediate market signal for AUVSI ground robotics members.",opportunityTypes:["Vendor Matching","Partnership Development","Policy Engagement"],recommendedAction:"Connect Georgia DCH procurement with AUVSI ground robotics and surgical robot member companies. The explicit metric creates a defined procurement timeline.",priority:"High"},
+{state:"Alabama",projectName:"Alabama RHTP: Telerobotic Ultrasound & EMS Routing",leadOrg:"Alabama Dept. of Economic and Community Affairs",fundingAmount:"$203M (FY26)",descriptionShort:"CMS spotlight initiative: telerobotic ultrasound devices and labor/delivery carts deployed to rural hospitals. Statewide EMS diversion and routing system upgrade and mobile cancer screening units also included.",primaryUseCase:"Telerobotic ultrasound; mobile cancer screening; EMS routing automation",autonomyScore:4,primaryTags:["GROUND_ROBOTICS","REMOTE_OPERATIONS"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Alabama's telerobotic ultrasound initiative is a direct procurement opportunity for remote-operated medical robotics vendors. EMS routing system upgrade is relevant to logistics automation members.",opportunityTypes:["Vendor Matching","Pilot Program Insertion"],recommendedAction:"Identify AUVSI members offering telerobotic medical devices and mobile diagnostic platforms. Alabama ADECA is the procurement lead.",priority:"High"},
+{state:"Massachusetts",projectName:"Massachusetts RHTP: AI-Equipped Mobile Health Units",leadOrg:"MA Executive Office of Health and Human Services",fundingAmount:"$162M (FY26)",descriptionShort:"AI-supported mobile health units with diagnostic equipment and telemedicine software for geographically isolated communities. CMS spotlight cites $36 ROI per $1 invested through ED avoidance.",primaryUseCase:"AI-equipped mobile health units; real-time cross-agency bed tracking platform",autonomyScore:4,primaryTags:["AUTONOMOUS_LOGISTICS","REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","HOSPITAL_NETWORK"],whyItMatters:"Massachusetts is building AI-integrated mobile health infrastructure with strong ROI framing, creating a near-term procurement window for autonomous systems vendors.",opportunityTypes:["Vendor Matching","Pilot Program Insertion"],recommendedAction:"Connect AUVSI AI and mobile autonomy members with Massachusetts EOHHS procurement. The $36:$1 ROI framing is strong federal advocacy language.",priority:"High"},
+{state:"Florida",projectName:"Florida RHTP: Community Paramedicine & Mobile Logistics",leadOrg:"Florida Agency for Health Care Administration",fundingAmount:"$210M (FY26)",descriptionShort:"Community paramedicine across 31 rural counties, allowing paramedics to deliver post-discharge care on-site. Regional collaboratives for shared health logistics and remote patient monitoring are core structural elements.",primaryUseCase:"Community paramedicine; mobile health logistics; RPM across 31 counties",autonomyScore:4,primaryTags:["AUTONOMOUS_LOGISTICS","REMOTE_OPERATIONS"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Florida's community paramedicine initiative and regional collaborative model create a scaled deployment environment for autonomous logistics platforms across a large, high-visibility state.",opportunityTypes:["Vendor Matching","Pilot Program Insertion","Partnership Development"],recommendedAction:"Engage Florida AHCA through AUVSI southeast chapter. Community paramedicine and remote monitoring are direct pathways for autonomous mobile platform members.",priority:"High"},
+{state:"Iowa",projectName:"Iowa Healthy Hometowns: Tech Catalyst Fund & EMS Mobile",leadOrg:"Iowa Department of Health and Human Services",fundingAmount:"$209M (FY26)",descriptionShort:"EMS Community Care Mobile initiative for high-risk neonatal and maternal transport. A Tech Catalyst Fund for rural health technology startups is a spotlight initiative with competitive procurement expected mid-2026.",primaryUseCase:"EMS Community Care Mobile; Tech Catalyst Fund for health tech startups",autonomyScore:4,primaryTags:["AUTONOMOUS_LOGISTICS","REMOTE_OPERATIONS"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","SUPPLY_CHAIN"],whyItMatters:"Iowa's Tech Catalyst Fund is an explicit competitive procurement mechanism for health technology startups including autonomous systems.",opportunityTypes:["Vendor Matching","Pilot Program Insertion"],recommendedAction:"Monitor Iowa HHS Tech Catalyst Fund RFP release, expected mid-2026. Direct entry point for AUVSI drone delivery and mobile health platform members.",priority:"High"},
+{state:"Louisiana",projectName:"Louisiana RHTP: Rural Technology Capacity Fund",leadOrg:"Louisiana Department of Health",fundingAmount:"$208M (FY26)",descriptionShort:"Rural Technology Capacity Fund deploys AI-enabled mobile platforms and telehealth solutions across Louisiana's rural communities. Tech catalyst fund for innovative digital tools is central to the state plan.",primaryUseCase:"AI-enabled mobile care platforms; Rural Technology Capacity Fund",autonomyScore:4,primaryTags:["AUTONOMOUS_LOGISTICS","REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","SUPPLY_CHAIN"],whyItMatters:"Louisiana's technology catalyst fund and AI-enabled mobile platform initiative create a direct procurement window. State's last-place health ranking creates political urgency for innovative solutions.",opportunityTypes:["Vendor Matching","Pilot Program Insertion","Policy Engagement"],recommendedAction:"Monitor Louisiana LDH technology catalyst fund procurement. Extreme health burden creates favorable environment for autonomous delivery advocacy.",priority:"High"},
+{state:"Kansas",projectName:"Kansas RHTP: Emerging Technology Vetting Program",leadOrg:"Kansas Department of Health and Environment",fundingAmount:"$222M (FY26)",descriptionShort:"State-convened expert panel to vet and recommend emerging tech solutions including AI. Comprehensive remote patient monitoring and 'new transportation models for ensuring the right care at the right place' are included.",primaryUseCase:"State-convened emerging technology vetting panel; new transportation models",autonomyScore:4,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","SUPPLY_CHAIN","PUBLIC_HEALTH"],whyItMatters:"Kansas's technology vetting process is a direct channel for AUVSI members to influence procurement. 'New transportation models' language is an explicit opening for drone delivery.",opportunityTypes:["Pilot Program Insertion","Vendor Matching","Standards / Regulatory Support"],recommendedAction:"Engage Kansas DHSS technology vetting panel as an AUVSI policy engagement opportunity. Position AUVSI as an expert resource within the panel process.",priority:"High"},
+{state:"Utah",projectName:"Utah RHTP + eIPP Lead Consortium",leadOrg:"Utah Department of Health and Human Services",fundingAmount:"~$200M (FY26)",descriptionShort:"Utah invests in AI and cybersecurity for rural health under RHTP. Uniquely, Utah DOT also leads the FAA eIPP consortium with a 'Plains of Oklahoma' testing footprint, making Utah the only dual FAA/CMS engagement target.",primaryUseCase:"AI and cybersecurity for rural health; lead of FAA eIPP autonomous testing corridor",autonomyScore:4,primaryTags:["DATA_INFRASTRUCTURE","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","SUPPLY_CHAIN","PUBLIC_HEALTH"],whyItMatters:"Utah's dual role as RHTP awardee and FAA eIPP lead consortium member makes it the single highest-value state for joint FAA/CMS autonomous health delivery engagement.",opportunityTypes:["Policy Engagement","Pilot Program Insertion"],recommendedAction:"Engage Utah DHHS and Utah DOT jointly. Position the eIPP testing corridor as a testbed for RHTP-funded drone delivery. Highest-value FAA/CMS coordination opportunity.",priority:"High"},
+{state:"Texas",projectName:"Rural Texas Strong",leadOrg:"Texas Health and Human Services Commission",fundingAmount:"$281M (FY26, largest)",descriptionShort:"Texas receives the largest award nationally ($281M FY26), serving 4.7 million rural residents — the largest rural population of any state. AI and technology innovation are explicitly included alongside mobile health and care delivery modernization.",primaryUseCase:"Large-scale rural care modernization; AI technology; mobile services across vast geography",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","SUPPLY_CHAIN"],whyItMatters:"Texas's $281M award is the largest in the program, representing the largest single procurement opportunity. Existing Texas UAS ecosystem and geography create strong insertion conditions.",opportunityTypes:["Vendor Matching","Pilot Program Insertion","Policy Engagement"],recommendedAction:"Monitor Texas HHSC procurement releases via GovDelivery. Engage through AUVSI Texas chapter. Scale and UAS ecosystem make it a top-10 priority state.",priority:"High"},
+{state:"Oklahoma",projectName:"Oklahoma RHTP + eIPP Corridor Overlap",leadOrg:"Oklahoma State Department of Health",fundingAmount:"~$200M (FY26)",descriptionShort:"Oklahoma modernizes EHR systems with HIE integration statewide. Unique convergence: the Utah DOT eIPP consortium explicitly covers the 'Plains of Oklahoma' for autonomous testing, creating a FAA/CMS dual-agency overlap.",primaryUseCase:"Health IT modernization; eIPP autonomous testing corridor overlap",autonomyScore:3,primaryTags:["DATA_INFRASTRUCTURE","REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","SUPPLY_CHAIN"],whyItMatters:"Oklahoma sits at the intersection of RHTP health IT modernization and the Utah DOT eIPP autonomous testing corridor, creating a unique FAA/CMS coordination opportunity relevant to TIL.",opportunityTypes:["Policy Engagement","Pilot Program Insertion","Partnership Development"],recommendedAction:"Coordinate with TIL and Oklahoma OSDH on framing autonomous health delivery as RHTP implementation. The eIPP corridor overlap is the vehicle for FAA/CMS coordination advocacy.",priority:"High"},
+{state:"Montana",projectName:"Montana RHTP: Frontier EMS Modernization",leadOrg:"Montana Dept. of Public Health and Human Services",fundingAmount:"$234M (FY26)",descriptionShort:"Nearly all counties are rural; Montana receives a large award relative to its small population. EMS modernization and innovative care delivery in frontier communities where road access is severely limited.",primaryUseCase:"EMS modernization; innovative frontier care delivery models",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","EMERGENCY_RESPONSE","PUBLIC_HEALTH"],whyItMatters:"Montana's frontier geography and large award relative to population create political support for autonomous delivery as a frontier health solution.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage Montana DPHHS as a BVLOS frontier pilot candidate. Geography mirrors Alaska's rationale for drone delivery.",priority:"Medium"},
+{state:"Mississippi",projectName:"Mississippi CRIS: EMS Treat-in-Place + AI Pilot",leadOrg:"Mississippi Division of Medicaid",fundingAmount:"$206M (FY26)",descriptionShort:"CRIS initiative includes an EMS treat-in-place pilot and an AI algorithmic decision support pilot as named programs. Mississippi has the highest maternal mortality and poverty rates nationally.",primaryUseCase:"EMS treat-in-place pilot; AI algorithmic decision support pilot",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Mississippi's dual pilots in EMS and AI decision support are autonomy-adjacent. Severe health burden creates political will for innovative solutions.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage Mississippi Division of Medicaid CRIS implementation. Develop drone-enabled maternal supply delivery concept for the CRIS regionalized district framework.",priority:"Medium"},
+{state:"Missouri",projectName:"Missouri ToRCH Care: 30-Hub Network with Ambient AI",leadOrg:"Missouri Department of Social Services",fundingAmount:"$216M (FY26)",descriptionShort:"ToRCH Care establishes 7 regional networks and 30 community health hubs with explicit ambient AI and remote patient monitoring. A Rural Health Data Collaborative provides the digital backbone.",primaryUseCase:"Ambient AI across 30 hubs; remote patient monitoring; hub logistics network",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","HOSPITAL_NETWORK","PUBLIC_HEALTH"],whyItMatters:"Missouri's 30-hub network with ambient AI creates a framework where drone-based pharmaceutical logistics connecting hub sites would add direct value.",opportunityTypes:["Vendor Matching","Partnership Development"],recommendedAction:"Develop a hub-to-spoke drone delivery concept note positioning autonomous pharmaceutical logistics as a supply chain complement to the ToRCH network.",priority:"Medium"},
+{state:"Maine",projectName:"Maine Rural AI Hub (Duke University Partnership)",leadOrg:"Maine Dept. of Health and Human Services",fundingAmount:"$190M (FY26)",descriptionShort:"Establishing the Maine Rural AI Hub and Rural Health AI Innovation Institute in partnership with Duke University. Explicitly references 'mobility innovations' as a core strategy for connecting communities to advanced care.",primaryUseCase:"Rural AI Hub with Duke University; mobility innovations; community paramedicine",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","EMERGENCY_RESPONSE","PUBLIC_HEALTH"],whyItMatters:"Maine's Rural AI Hub is a university-anchored innovation center for pilot insertion. 'Mobility innovations' language is an explicit opening for autonomous systems.",opportunityTypes:["Partnership Development","Pilot Program Insertion"],recommendedAction:"Engage Maine DHHS and Duke University partnership on the Rural AI Hub. Position AUVSI members as technology demonstration partners for mobility innovation.",priority:"Medium"},
+{state:"Wyoming",projectName:"Wyoming RHTP: Frontier Tele-Specialty Program",leadOrg:"Wyoming Department of Health",fundingAmount:"~$200M (FY26)",descriptionShort:"Statewide tele-specialty and behavioral crisis stabilization pilot linking rural communities to expertise remotely. One of the lowest population densities nationally, creating extreme logistics challenges for road-based care delivery.",primaryUseCase:"Tele-specialty pilot; frontier community care delivery",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","EMERGENCY_RESPONSE","PUBLIC_HEALTH"],whyItMatters:"Wyoming's extreme low density creates conditions where drone delivery of medications between sparse communities would have outsized impact.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage Wyoming DOH on frontier supply delivery concepts. Wyoming's geographic metrics are strong BVLOS advocacy data points for FAA and CMS.",priority:"Medium"},
+{state:"Hawaii",projectName:"Hawaii RICA: Island-to-Island Healthcare Logistics",leadOrg:"Hawaii Department of Health",fundingAmount:"$189M (FY26)",descriptionShort:"RICA initiative expands EMS, community paramedicine, and mobile healthcare across islands. Statewide telehealth network (Pili Ola) and digital backbone (RHIN) connect all islands. 95.1% of land area is rural.",primaryUseCase:"Island-to-island health logistics; EMS expansion; community paramedicine",autonomyScore:3,primaryTags:["AUTONOMOUS_LOGISTICS","REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","EMERGENCY_RESPONSE","PUBLIC_HEALTH"],whyItMatters:"Hawaii's multi-island geography creates a compelling case for over-water BVLOS drone delivery. RICA creates an implementation framework.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage Hawaii DOH RICA implementation on drone delivery for inter-island pharmaceutical logistics. Maritime BVLOS demonstrations relevant to AUVSI members.",priority:"Medium"},
+{state:"Arkansas",projectName:"Arkansas THRIVE: EMS Modernization & Conversational AI",leadOrg:"Arkansas Department of Health",fundingAmount:"$209M (FY26)",descriptionShort:"THRIVE initiative funds telehealth platforms, EMS modernization, and conversational AI-enabled monitoring and coaching tools. Arkansas has the highest rural hospital closure rate nationally (79% at a loss).",primaryUseCase:"EMS modernization; conversational AI monitoring; telehealth deployment",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","HOSPITAL_NETWORK"],whyItMatters:"EMS modernization and conversational AI are autonomy-adjacent. High hospital closure rate creates urgency for autonomous care delivery alternatives.",opportunityTypes:["Vendor Matching","Policy Engagement"],recommendedAction:"Engage Arkansas DOH on EMS modernization procurement. High closure rate creates strong political narrative for autonomous delivery as care access alternative.",priority:"Medium"},
+{state:"Arizona",projectName:"Arizona RHTP: Mobile & Satellite Clinic Deployment",leadOrg:"Arizona Health Care Cost Containment System",fundingAmount:"$167M (FY26)",descriptionShort:"'Making Rural Healthcare Accessible' initiative deploys mobile and satellite clinics across 15 rural counties. Telehealth hubs and digital modernization are included as additional components.",primaryUseCase:"Mobile and satellite clinic deployment across 15 rural counties",autonomyScore:3,primaryTags:["AUTONOMOUS_LOGISTICS","REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","EMERGENCY_RESPONSE"],whyItMatters:"Mobile and satellite clinic initiative is a procurement pathway for autonomous ground vehicles and mobile health platforms.",opportunityTypes:["Vendor Matching","Pilot Program Insertion"],recommendedAction:"Engage AHCCCS through AUVSI southwest chapter. Mobile clinic procurement is a near-term vendor matching opportunity.",priority:"Medium"},
+{state:"Kentucky",projectName:"Kentucky RHTP: Integrated EMS & Appalachian Access",leadOrg:"Kentucky Cabinet for Health and Family Services",fundingAmount:"$213M (FY26)",descriptionShort:"Integrated EMS and Trauma Response is a priority initiative alongside mobile dental services and telehealth-enabled perinatal teams. Appalachian region faces the most acute access challenges in the Commonwealth.",primaryUseCase:"Integrated EMS and trauma response; Appalachian community access",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Appalachian geography creates a strong case for drone delivery of pharmaceuticals to isolated communities.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage Kentucky CHFS on EMS innovation. Appalachian terrain creates compelling BVLOS drone delivery advocacy narrative.",priority:"Medium"},
+{state:"Colorado",projectName:"Colorado RHTP: Mobile Health & Tech Readiness Assessment",leadOrg:"Colorado Dept. of Health Care Policy and Financing",fundingAmount:"$200M (FY26)",descriptionShort:"Expands mobile health programs and conducts a statewide tech readiness assessment. Mountain terrain and seasonal inaccessibility create strong rationale for autonomous delivery.",primaryUseCase:"Mobile health expansion; statewide tech readiness assessment",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Colorado's tech readiness assessment could identify autonomous logistics as a solution. Mountain terrain and seasonal closures create strong BVLOS rationale.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage Colorado HCPF on statewide tech assessment participation. Mountain geography is a strong BVLOS advocacy data point.",priority:"Medium"},
+{state:"Idaho",projectName:"Idaho RHTP: Mobile Health Units & AI Infrastructure",leadOrg:"Idaho Department of Health and Welfare",fundingAmount:"$186M (FY26)",descriptionShort:"Funds AI, patient transport vehicles, rural mobile health units, and EMS system strengthening. Vehicle acquisition for mobile units included, with a Tribal 3.5% set-aside.",primaryUseCase:"Mobile health unit vehicle procurement; AI-assisted care; EMS strengthening",autonomyScore:3,primaryTags:["AUTONOMOUS_LOGISTICS","REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","EMERGENCY_RESPONSE","PUBLIC_HEALTH"],whyItMatters:"Idaho's vehicle and mobile unit procurement is a near-term opportunity for autonomous mobile health platform vendors. Tribal set-aside creates distinct pilot pathways.",opportunityTypes:["Vendor Matching","Pilot Program Insertion"],recommendedAction:"Monitor Idaho DHW mobile health unit vehicle procurement RFP. Tribal 3.5% set-aside is a distinct autonomous delivery engagement pathway.",priority:"Medium"},
+{state:"California",projectName:"California RHTP: Hub-and-Spoke Technology Accelerator",leadOrg:"California Dept. of Health Care Access & Information",fundingAmount:"$234M (FY26)",descriptionShort:"Creates regional hub-and-spoke networks with remote patient self-monitoring and accelerator partners to incubate technology solutions. Telehealth gap assessments planned for each node.",primaryUseCase:"Hub-and-spoke network; technology accelerator incubation program",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","HOSPITAL_NETWORK"],whyItMatters:"California's technology accelerator is a direct channel for autonomous health delivery innovators. Hub-and-spoke architecture is amenable to drone logistics between nodes.",opportunityTypes:["Pilot Program Insertion","Partnership Development"],recommendedAction:"Engage HCAI accelerator program design team for AUVSI member insertion. California's scale makes it a high-visibility test case.",priority:"Medium"},
+{state:"Nevada",projectName:"Nevada RHTP: Rural Outcomes Accelerator",leadOrg:"Nevada Div. of Health Care Financing and Policy",fundingAmount:"$180M (FY26)",descriptionShort:"Rural residents drive avg. 59 miles to hospital and 109 miles to specialized care. Rural Health Outcomes Accelerator deploys AI health tools, RPM, and mobile care units across extreme-distance rural areas.",primaryUseCase:"AI health tools; RPM; mobile care units in extreme-distance rural geography",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","SUPPLY_CHAIN"],whyItMatters:"Nevada's extreme travel distances (59 miles to hospital) are compelling AUVSI advocacy data points for BVLOS drone delivery.",opportunityTypes:["Pilot Program Insertion","Vendor Matching"],recommendedAction:"Engage Nevada DHCFP on mobile care unit procurement. Distance metrics are powerful data for BVLOS drone delivery advocacy.",priority:"Medium"},
+{state:"South Carolina",projectName:"South Carolina RHTP: Lowcountry Coastal Access",leadOrg:"South Carolina Dept. of Health and Human Services",fundingAmount:"~$210M (FY26)",descriptionShort:"Addresses rural health gaps in Pee Dee and Lowcountry regions through mobile health delivery and EMS innovation. Lowcountry coastal and island geography creates conditions parallel to Hawaii for drone delivery.",primaryUseCase:"Mobile health delivery; EMS innovation; Lowcountry coastal island access",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Lowcountry coastal and island geography creates a distinct drone delivery use case parallel to Hawaii's island model.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage SC DHHS on Lowcountry island community access technology. Maritime geography creates strong BVLOS drone delivery narrative.",priority:"Medium"},
+{state:"Tennessee",projectName:"Tennessee RHTP: Rural NEMT Program",leadOrg:"Tennessee Department of Health",fundingAmount:"~$210M (FY26)",descriptionShort:"Rural Non-Emergency Medical Transportation (NEMT) program specifically designed to address transportation barriers. Memory Care Assessment Network and technology infrastructure modernization also included.",primaryUseCase:"Rural NEMT program; technology infrastructure modernization",autonomyScore:3,primaryTags:["AUTONOMOUS_LOGISTICS","REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","SUPPLY_CHAIN"],whyItMatters:"Explicit NEMT initiative is a direct transportation logistics opportunity where autonomous vehicles and drone delivery can be positioned as next-generation solutions.",opportunityTypes:["Vendor Matching","Pilot Program Insertion"],recommendedAction:"Engage Tennessee DOH NEMT initiative leads. Position autonomous vehicles and drone delivery as NEMT alternatives with clear reimbursement framework hook.",priority:"Medium"},
+{state:"West Virginia",projectName:"West Virginia RHTP: Appalachian EMS & Mobile Health",leadOrg:"West Virginia Department of Health",fundingAmount:"~$215M (FY26)",descriptionShort:"EMS modernization and mobile health in mountainous Appalachian terrain with high chronic disease and opioid rates. Mountainous terrain makes road-based access particularly difficult.",primaryUseCase:"EMS modernization; mobile health in mountainous terrain",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"West Virginia's mountainous terrain creates a strong geographic case for BVLOS drone delivery of pharmaceuticals to isolated Appalachian communities.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage WV DOH on EMS innovation. Appalachian terrain creates compelling BVLOS narrative for autonomous pharmaceutical delivery.",priority:"Medium"},
+{state:"Minnesota",projectName:"Minnesota RHTP: Tribal Nation Health Technology",leadOrg:"Minnesota Department of Health",fundingAmount:"$193M (FY26)",descriptionShort:"Tech-enabled care delivery, mobile care, and community-based chronic disease management serving 11 sovereign Tribal nations. Tribal context creates distinct engagement pathway for autonomous delivery pilots.",primaryUseCase:"Mobile care delivery; Tribal nation health technology; chronic disease management",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","EMERGENCY_RESPONSE"],whyItMatters:"11 sovereign Tribal nations create a distinct pathway for drone delivery pilots where regulatory frameworks may be more flexible.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage Minnesota DOH Tribal health initiative leads on drone delivery pilot concepts. Tribal land contexts offer unique regulatory flexibility.",priority:"Medium"},
+{state:"North Carolina",projectName:"North Carolina RHTP: Research Triangle-Adjacent Innovation",leadOrg:"North Carolina Dept. of Health and Human Services",fundingAmount:"~$225M (FY26)",descriptionShort:"Addresses rural health gaps in mountain, piedmont, and eastern coastal plain regions. Research Triangle proximity creates strong academic and industry partnership potential for technology pilots.",primaryUseCase:"Mobile health delivery; EMS coordination; technology-enabled care",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","EMERGENCY_RESPONSE","PUBLIC_HEALTH"],whyItMatters:"Geographic diversity and Research Triangle health tech ecosystem create conditions for autonomous health delivery pilots with strong partnership potential.",opportunityTypes:["Pilot Program Insertion","Partnership Development"],recommendedAction:"Engage NC DHHS and Research Triangle health tech ecosystem on RHTP-funded autonomous delivery concept development.",priority:"Medium"},
+{state:"Ohio",projectName:"Ohio RHTP: Appalachian Rural Health Technology",leadOrg:"Ohio Department of Health",fundingAmount:"~$215M (FY26)",descriptionShort:"Rural hospital sustainability, EMS innovation, and technology modernization across Appalachian and rural communities. Ohio's rural Appalachian counties have among the worst health outcomes in the Midwest.",primaryUseCase:"EMS innovation; Appalachian access improvement; hospital modernization",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Ohio's Appalachian counties represent some of the most acute rural health access challenges in the U.S. Scale and political significance amplify advocacy value.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage Ohio DOH on Appalachian rural health technology initiatives. Ohio's scale makes it a priority state for AUVSI autonomous health delivery advocacy.",priority:"Medium"},
+{state:"Washington",projectName:"Washington RHTP: Tech-Forward Eastern WA Access",leadOrg:"Washington State Health Care Authority",fundingAmount:"~$210M (FY26)",descriptionShort:"Technology-forward rural health plan informed by 285 stakeholder RFI responses. Eastern Washington communities face severe access challenges and the state has an active drone and tech industry ecosystem.",primaryUseCase:"Technology-enabled rural care; eastern Washington access improvement",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","SUPPLY_CHAIN"],whyItMatters:"Tech-forward RHTP approach and strong drone industry presence create conditions for autonomous health delivery pilots.",opportunityTypes:["Partnership Development","Pilot Program Insertion"],recommendedAction:"Engage Washington HCA through AUVSI Pacific Northwest chapter. Tech ecosystem and eastern rural access gaps create a strong public-private partnership model.",priority:"Medium"},
+{state:"South Dakota",projectName:"South Dakota RHTP: Reservation Community Access",leadOrg:"South Dakota Department of Health",fundingAmount:"~$200M (FY26)",descriptionShort:"Aggregated data analytics and Collaborative Care Model expansion. Significant Native American population on reservation lands with access challenges that mirror Alaska's drone delivery rationale.",primaryUseCase:"Data analytics; Collaborative Care Model; reservation community access",autonomyScore:3,primaryTags:["DATA_INFRASTRUCTURE","REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","EMERGENCY_RESPONSE"],whyItMatters:"Reservation-land access challenges mirror Alaska's geography-driven drone pharmacy rationale. Tribal drone delivery pilots are a distinct autonomous systems pathway.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage SD DOH on reservation community access. Frame drone delivery as logistics support for tribal pharmaceutical supply delivery.",priority:"Medium"},
+{state:"New Mexico",projectName:"New Mexico RHTP: Frontier & Tribal Access",leadOrg:"New Mexico Human Services Department",fundingAmount:"~$200M (FY26)",descriptionShort:"Passed legislation in February 2026 to join multiple interstate licensure compacts, demonstrating fast RHTP implementation. Significant frontier and Tribal populations create strong autonomous delivery use cases.",primaryUseCase:"EHR/HIE modernization; Tribal and frontier community access",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","SUPPLY_CHAIN"],whyItMatters:"Fast RHTP implementation and frontier/Tribal geography create strong BVLOS narrative for autonomous delivery.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Monitor NM HSD procurement following compact legislation. Frontier and Tribal geography create strong BVLOS advocacy with receptive state officials.",priority:"Medium"},
+{state:"Delaware",projectName:"Delaware RHTP: Technology Catalyst Fund",leadOrg:"Delaware Dept. of Health and Social Services",fundingAmount:"$157M (FY26)",descriptionShort:"Catalyst Fund for telehealth and remote monitoring technologies is a spotlight initiative. Mobile health units and health pods deployed as technology-enabled care sites in Sussex and Kent Counties.",primaryUseCase:"Technology Catalyst Fund; mobile health units and health pods",autonomyScore:3,primaryTags:["AUTONOMOUS_LOGISTICS","REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Delaware's Catalyst Fund is a competitive procurement mechanism providing a direct entry point. Small, bounded rural area is ideal for an autonomous mobile health delivery pilot.",opportunityTypes:["Vendor Matching","Pilot Program Insertion"],recommendedAction:"Monitor Delaware DHSS Catalyst Fund RFP release. Sussex and Kent County rural areas are an ideal bounded pilot environment.",priority:"Medium"},
+{state:"Illinois",projectName:"Illinois RHTP: EMS Treat-Not-Transport & Mobile Health",leadOrg:"Illinois Dept. of Healthcare and Family Services",fundingAmount:"$193M (FY26)",descriptionShort:"Treat-not-transport EMS initiative (Medicaid SPA submitted) and mobile healthcare across southern and western Illinois. EMS and mobile healthcare form a dedicated geographic barriers category.",primaryUseCase:"EMS treat-not-transport; mobile healthcare for geographic barriers",autonomyScore:3,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["EMERGENCY_RESPONSE","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Treat-not-transport Medicaid SPA creates a reimbursement pathway that could extend to autonomous-assisted EMS services.",opportunityTypes:["Vendor Matching","Policy Engagement"],recommendedAction:"Engage Illinois HFS on mobile healthcare and EMS technology procurement. SPA creates reimbursement pathway relevant to autonomous EMS platforms.",priority:"Medium"},
+{state:"Virginia",projectName:"Virginia RHTP: FAA/CMS Proximity Opportunity",leadOrg:"Virginia Dept. of Medical Assistance Services",fundingAmount:"~$200M (FY26)",descriptionShort:"Addresses Appalachian, Shenandoah, and Eastern Shore rural health gaps through technology-enabled care delivery and mobile health. Proximity to FAA and CMS headquarters elevates advocacy value of any pilot.",primaryUseCase:"Appalachian rural health delivery; mobile health; technology-enabled care",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","EMERGENCY_RESPONSE"],whyItMatters:"Virginia's proximity to FAA and CMS headquarters gives any RHTP autonomous delivery pilot elevated federal visibility.",opportunityTypes:["Policy Engagement","Pilot Program Insertion"],recommendedAction:"Engage Virginia DMAS on technology-enabled care delivery. Regulatory proximity makes Virginia a priority state for AUVSI federal demonstration framework advocacy.",priority:"Medium"},
+{state:"Indiana",projectName:"Indiana GROW: Regional Coalition Grants",leadOrg:"Indiana Family and Social Services Administration",fundingAmount:"$207M (FY26)",descriptionShort:"GROW program allocates 60% of funds ($600M over 5 years) to regional coalition competitive grants. Medical Operations Coordination Center for patient transfer coordination also included.",primaryUseCase:"Regional coalition competitive grants; patient transfer coordination center",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["HOSPITAL_NETWORK","RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Regional coalition grant mechanism could fund local autonomous delivery pilots if AUVSI members engage at sub-state coalition level before Year 2.",opportunityTypes:["Policy Engagement","Pilot Program Insertion"],recommendedAction:"Engage Indiana FSSA regional coalition grant process for Year 2 planning. Sub-state coalition structure creates multiple AUVSI chapter-level entry points.",priority:"Low"},
+{state:"Nebraska",projectName:"Nebraska RHTP: VR/AR Training & Remote Monitoring",leadOrg:"Nebraska Dept. of Health and Human Services",fundingAmount:"$219M (FY26)",descriptionShort:"VR/AR-based training for rural providers and remote patient monitoring as technology initiatives. Hub-and-spoke model converting at-risk critical access hospitals to rural emergency hospitals.",primaryUseCase:"VR/AR training technology; remote patient monitoring; hub-and-spoke network",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","WORKFORCE"],whyItMatters:"VR/AR training is a direct AUVSI member opportunity for simulation platform vendors. Remote monitoring infrastructure could evolve to include autonomous logistics.",opportunityTypes:["Vendor Matching"],recommendedAction:"Monitor Nebraska DHHS technology procurement. VR/AR training is an AUVSI simulation and training platform member opportunity.",priority:"Low"},
+{state:"Michigan",projectName:"Michigan RHTP: Upper Peninsula Winter Access",leadOrg:"Michigan Dept. of Health and Human Services",fundingAmount:"$173M (FY26)",descriptionShort:"Health delivery transformation across 75 rural counties. Upper Peninsula faces extreme geographic isolation with limited road infrastructure during winter months.",primaryUseCase:"Rural health data exchange; Upper Peninsula winter access",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Upper Peninsula winter road inaccessibility creates a compelling seasonal case for BVLOS drone delivery of medications.",opportunityTypes:["Pilot Program Insertion","Policy Engagement"],recommendedAction:"Engage Michigan DHHS on Upper Peninsula access technology. Winter inaccessibility makes the UP a strong BVLOS drone delivery demonstration environment.",priority:"Low"},
+{state:"Maryland",projectName:"Maryland RHTP: Remote Monitoring & Mobile Markets",leadOrg:"Maryland Department of Health",fundingAmount:"$168M (FY26)",descriptionShort:"Tech-enabled chronic disease management including remote monitoring and wearables. Mobile market delivery for rural food access and post-harvest infrastructure for an aging rural population.",primaryUseCase:"Remote monitoring and wearables; mobile market delivery logistics",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH","SUPPLY_CHAIN"],whyItMatters:"Mobile market delivery initiative is adjacent to autonomous logistics. Remote monitoring creates connected health infrastructure supportive of autonomous supply delivery.",opportunityTypes:["Vendor Matching","Policy Engagement"],recommendedAction:"Engage Maryland DOH on mobile market and remote monitoring technology procurement.",priority:"Low"},
+{state:"Pennsylvania",projectName:"Pennsylvania RHTP + Penn State UAS Adjacency",leadOrg:"Pennsylvania Department of Human Services",fundingAmount:"~$210M (FY26)",descriptionShort:"Rural health transformation in north-central and southwestern communities with telehealth and mobile health. Penn State/NEARER UAS research creates adjacency between RHTP health delivery and autonomous capabilities.",primaryUseCase:"Telehealth infrastructure; mobile health delivery",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","AUTONOMOUS_LOGISTICS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Penn State UAS research infrastructure creates adjacency between RHTP health delivery and autonomous systems capabilities.",opportunityTypes:["Policy Engagement","Pilot Program Insertion"],recommendedAction:"Engage Pennsylvania DHS and Penn State UAS research on RHTP-funded autonomous health delivery concept development.",priority:"Low"},
+{state:"Connecticut",projectName:"Connecticut RHTP: Mobile Services & Analytics",leadOrg:"Connecticut Department of Social Services",fundingAmount:"$154M (FY26)",descriptionShort:"31-project plan including mobile services in primary, dental, and behavioral health care, plus statewide bed tracking with predictive analytics.",primaryUseCase:"Mobile health services; predictive analytics platform; care coordination",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Mobile service expansion and predictive analytics provide infrastructure that could support future autonomous delivery integration.",opportunityTypes:["Policy Engagement"],recommendedAction:"Monitor Connecticut DSS mobile services procurement. Engage through AUVSI northeast chapter for Year 2 planning.",priority:"Low"},
+{state:"Wisconsin",projectName:"Wisconsin RHTP: Health IT Modernization",leadOrg:"Wisconsin Department of Health Services",fundingAmount:"~$200M (FY26)",descriptionShort:"Rural healthcare technology modernization with focus on data infrastructure, telehealth expansion, and mobile health delivery across 75 rural counties including northern communities.",primaryUseCase:"Health IT modernization; telehealth expansion; mobile health delivery",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"IT modernization and telehealth expansion create infrastructure that could support autonomous delivery logistics in northern tribal and rural communities.",opportunityTypes:["Vendor Matching","Policy Engagement"],recommendedAction:"Monitor Wisconsin DHS procurement. Engage through AUVSI midwest chapter.",priority:"Low"},
+{state:"Oregon",projectName:"Oregon RHTP: Diverse Rural Geography",leadOrg:"Oregon Health Authority",fundingAmount:"~$200M (FY26)",descriptionShort:"Technology-enabled care delivery and telehealth expansion across Cascades, high desert, and coastal communities.",primaryUseCase:"Technology-enabled care delivery; telehealth expansion",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Geographic diversity and progressive health policy environment make Oregon a potential partner for autonomous delivery pilots.",opportunityTypes:["Policy Engagement","Pilot Program Insertion"],recommendedAction:"Monitor Oregon Health Authority procurement. Engage through AUVSI Pacific Northwest chapter.",priority:"Low"},
+{state:"New Hampshire",projectName:"New Hampshire RHTP: Pharmacy AI Tools",leadOrg:"New Hampshire Dept. of Health and Human Services",fundingAmount:"$204M (FY26)",descriptionShort:"Pharmacy-based transformation including AI lockbox tools and prevention-first mobile clinics. Tele-specialty and virtual-first primary care expansion included.",primaryUseCase:"Pharmacy AI tools; mobile prevention clinics; tele-specialty",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Pharmacy AI tools are adjacent to autonomous pharmacy delivery. Mobile clinic initiatives are entry points for autonomous mobile health platform vendors.",opportunityTypes:["Vendor Matching"],recommendedAction:"Monitor NH DHHS mobile clinic and pharmacy technology procurement. Engage through AUVSI northeast chapter.",priority:"Low"},
+{state:"Rhode Island",projectName:"Rhode Island RHTP: EHR Interoperability",leadOrg:"Rhode Island Department of Health",fundingAmount:"~$155M (FY26)",descriptionShort:"EHR interface building across systems and 24/7 crisis stabilization centers. Small state with compact rural areas in Washington County.",primaryUseCase:"EHR interoperability; crisis stabilization centers",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"EHR interoperability creates infrastructure that could support autonomous delivery logistics tracking.",opportunityTypes:["Policy Engagement"],recommendedAction:"Monitor Rhode Island DOH technology procurement. Lower priority given small scale.",priority:"Low"},
+{state:"Vermont",projectName:"Vermont RHTP: Seasonal Access Solutions",leadOrg:"Vermont Agency of Human Services",fundingAmount:"~$175M (FY26)",descriptionShort:"Telehealth, mobile health, and workforce development across rural Vermont. Seasonal winter isolation creates periodic access challenges relevant to autonomous delivery.",primaryUseCase:"Telehealth; mobile health; seasonal access solutions",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Seasonal isolation and rural character create conditions for drone delivery pilots, though current plans lack explicit autonomous systems language.",opportunityTypes:["Policy Engagement"],recommendedAction:"Engage Vermont AHS on Year 2 technology innovation planning. Seasonal access challenges are strong BVLOS advocacy data points.",priority:"Low"},
+{state:"New Jersey",projectName:"New Jersey RHTP",leadOrg:"New Jersey Department of Human Services",fundingAmount:"$147M (FY26, lowest)",descriptionShort:"Flexible competitive process for community-responsive mobile and in-community care investments. Smallest rural footprint and lowest award of any state.",primaryUseCase:"Mobile and in-community care; telehealth",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"Competitive procurement approach creates a technology vendor entry point. Benchmark as lowest-award comparison state.",opportunityTypes:["Vendor Matching"],recommendedAction:"Monitor NJ DHS mobile care procurement for vendor matching. Lower priority given small award and limited rural footprint.",priority:"Low"},
+{state:"New York",projectName:"New York RHTP: Upstate & Frontier Communities",leadOrg:"New York State Department of Health",fundingAmount:"~$200M (FY26)",descriptionShort:"Transforms rural healthcare in upstate Adirondack and Southern Tier frontier communities with technology innovation.",primaryUseCase:"Rural care delivery transformation; technology innovation",autonomyScore:2,primaryTags:["REMOTE_OPERATIONS","DATA_INFRASTRUCTURE"],secondaryTags:["RURAL_ACCESS","PUBLIC_HEALTH"],whyItMatters:"New York's political influence amplifies advocacy value of any pilot engagement even without explicit autonomy language.",opportunityTypes:["Policy Engagement"],recommendedAction:"Engage NYSDOH through AUVSI northeast chapter on incorporating autonomous delivery into Year 2 RHTP planning.",priority:"Low"}
+];
+
+const SYNTHESIS={
+  strategicInsight:"The RHTP is the first $50B federal program explicitly open to autonomous delivery and medical robotics at the state level. Alaska names drone delivery as a funded modality. Georgia names surgical robots as a measurable outcome. AUVSI's engagement window is 2026, before states finalize Year 2 plans.",
+  topStates:[
+    {state:"Alaska",reason:"Only state with drone delivery explicitly named as a funded RHTP modality. $272M award and extreme frontier geography."},
+    {state:"North Dakota",reason:"Most operationally advanced BVLOS state with Vantis network and landmark medical drone delivery demonstrations."},
+    {state:"Georgia",reason:"Only state with surgical robot deployment as an explicit measurable outcome metric in the program."},
+    {state:"Utah / Oklahoma",reason:"Dual RHTP awardees overlapping with the FAA eIPP autonomous testing corridor; unique FAA/CMS coordination opportunity."},
+    {state:"Texas",reason:"Largest award ($281M FY26), 4.7M rural residents, and active UAS ecosystem."}
+  ],
+  useCaseTrends:[
+    "Drone and autonomous delivery for pharmaceutical logistics is the highest-scoring emerging use case, with Alaska naming it explicitly and North Dakota demonstrating it operationally.",
+    "Medical robotics (surgical robots, telerobotic ultrasound) are moving from pilot to procurement in Georgia and Alabama — a direct ground robotics member opportunity.",
+    "Mobile health unit procurement is active across 15+ states, creating a near-term market for autonomous mobile platforms and AI-enabled diagnostic vehicles.",
+    "Technology catalyst funds in Iowa, Louisiana, and Delaware are competitive procurement mechanisms open to AUVSI member vendors with RFPs expected mid-to-late 2026.",
+    "Tribal and frontier community access across Alaska, Minnesota, South Dakota, and Montana creates drone delivery pilot pathways with more flexible regulatory frameworks."
+  ],
+  immediateActions:[
+    "Connect Alaska DOH pharmacy initiative procurement lead with AUVSI drone delivery members. Alaska's FY26 funds must be obligated by October 2026, creating an immediate timeline.",
+    "Use North Dakota Vantis operational data as primary evidence for AUVSI Part 108 BVLOS rulemaking and CMS reimbursement framework advocacy.",
+    "Engage Georgia DCH GREAT Health procurement on surgical robotics vendors through AUVSI ground robotics member matching.",
+    "Monitor Iowa, Louisiana, and Delaware technology catalyst fund RFP releases, expected mid-to-late 2026, as direct vendor entry points.",
+    "Coordinate with FAA and CMS on joint guidance for RHTP-funded drone delivery using the Oklahoma/Utah eIPP corridor as the specific advocacy vehicle."
+  ]
+};
+
+// --- HEADER STATS ---
+(function(){
+  const total=PROJECTS.length;
+  const high=PROJECTS.filter(p=>p.priority==="High").length;
+  const score45=PROJECTS.filter(p=>p.autonomyScore>=4).length;
+  document.getElementById("hstats").innerHTML=`
+    <div class="hstat"><div class="hstat-val">${total}</div><div class="hstat-label">States analyzed</div></div>
+    <div class="hstat"><div class="hstat-val teal">${high}</div><div class="hstat-label">High priority</div></div>
+    <div class="hstat"><div class="hstat-val amber">${score45}</div><div class="hstat-label">Score 4-5</div></div>
+  `;
+})();
+
+// --- TABS ---
+function showTab(name){
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  event.target.classList.add('active');
+}
+
+// --- SCORE BAR ---
+function scoreBarHTML(score){
+  const c=scoreColor(score);
+  let dots='';
+  for(let i=1;i<=5;i++) dots+=`<div class="score-dot" style="background:${i<=score?c:'#E4E2DC'}"></div>`;
+  return `<div class="score-bar">${dots}<span class="score-num" style="color:${c}">${score}/5</span></div>`;
+}
+
+function tagChipHTML(t){
+  const c=TAG_COLORS[t]||'#888';
+  return `<span class="tag-chip" style="background:${c}18;color:${c};border:0.5px solid ${c}40">${t}</span>`;
+}
+
+// --- MAP ---
+let selectedState=null;
+const scoreByState={};
+PROJECTS.forEach(p=>{
+  if(!scoreByState[p.state]||p.autonomyScore>scoreByState[p.state]) scoreByState[p.state]=p.autonomyScore;
+});
+
+async function initMap(){
+  const us=await fetch("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json").then(r=>r.json());
+  const W=900,H=520;
+  const proj=d3.geoAlbersUsa().scale(1150).translate([W/2,H/2]);
+  const path=d3.geoPath().projection(proj);
+  const features=topojson.feature(us,us.objects.states).features;
+  const svg=d3.select("#us-map");
+  const tip=document.getElementById("tooltip");
+
+  svg.selectAll("path.state-path")
+    .data(features)
+    .join("path")
+    .attr("class","state-path")
+    .attr("d",path)
+    .attr("fill",d=>{
+      const name=FIPS[String(d.id).padStart(2,"0")];
+      const s=scoreByState[name]||0;
+      return s>0?scoreColor(s):"#E4E2DC";
+    })
+    .attr("stroke","#fff")
+    .attr("stroke-width",0.7)
+    .style("cursor","pointer")
+    .on("mousemove",function(event,d){
+      const name=FIPS[String(d.id).padStart(2,"0")];
+      const s=scoreByState[name]||0;
+      tip.style.display="block";
+      tip.style.left=(event.clientX+14)+"px";
+      tip.style.top=(event.clientY-14)+"px";
+      tip.innerHTML=`<div style="font-weight:500">${name||"Unknown"}</div>${s>0?`<div class="tt-score" style="color:${scoreColor(s)}">Score ${s}/5</div>`:'<div class="tt-score" style="color:#888">No autonomy data</div>'}`;
+    })
+    .on("mouseleave",function(){
+      tip.style.display="none";
+    })
+    .on("click",function(event,d){
+      const name=FIPS[String(d.id).padStart(2,"0")];
+      if(selectedState===name){
+        selectedState=null;
+        d3.selectAll("path.state-path").attr("stroke","#fff").attr("stroke-width",0.7);
+        document.getElementById("detail-panel").innerHTML=`<div class="detail-empty"><div class="detail-empty-icon">▼</div><p>Click a state on the map to view project details and source documents</p></div>`;
+      } else {
+        selectedState=name;
+        d3.selectAll("path.state-path")
+          .attr("stroke",dd=>FIPS[String(dd.id).padStart(2,"0")]===name?"#1A1917":"#fff")
+          .attr("stroke-width",dd=>FIPS[String(dd.id).padStart(2,"0")]===name?2:0.7);
+        showDetail(name);
+      }
+    });
+}
+
+function showDetail(stateName){
+  const p=PROJECTS.find(x=>x.state===stateName);
+  const panel=document.getElementById("detail-panel");
+  if(!p){
+    panel.innerHTML=`<div class="detail-inner"><p class="detail-state">${stateName}</p><p style="font-size:12px;color:var(--text-3);margin-top:8px">No autonomy project data available for this state.</p></div>`;
+    return;
+  }
+  const links=getLinks(stateName);
+  const linkHTML=links.map(l=>`
+    <a class="link-chip" href="${l.url}" target="_blank" rel="noopener noreferrer">
+      <div class="link-chip-top">
+        <span class="link-type ${l.type}">${l.type.toUpperCase()}</span>
+        <span class="link-label">${l.label}</span>
+      </div>
+      ${l.note?`<div class="link-note">${l.note}</div>`:""}
+    </a>`).join("");
+
+  panel.innerHTML=`<div class="detail-inner">
+    <div class="detail-head">
+      <div class="detail-meta">
+        <span class="detail-state">${p.state}</span>
+        <span class="pri-badge ${p.priority}">${p.priority}</span>
+        ${scoreBarHTML(p.autonomyScore)}
+      </div>
+      <div class="detail-title">${p.projectName}</div>
+      <div class="detail-org">${p.leadOrg}${p.fundingAmount?" · "+p.fundingAmount:""}</div>
+    </div>
+    <p class="detail-desc">${p.descriptionShort}</p>
+    <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px">
+      ${[...(p.primaryTags||[]),...(p.secondaryTags||[])].map(tagChipHTML).join("")}
+    </div>
+    <div class="detail-block">
+      <div class="detail-block-label">Why it matters</div>
+      <p>${p.whyItMatters}</p>
+    </div>
+    <div class="detail-block" style="margin-bottom:12px">
+      <div class="detail-block-label">Recommended action</div>
+      <p>${p.recommendedAction}</p>
+    </div>
+    ${p.opportunityTypes&&p.opportunityTypes.length?`<div class="opp-chips">${p.opportunityTypes.map(o=>`<span class="opp-chip">${o}</span>`).join("")}</div>`:""}
+    <div class="links-section">
+      <div class="links-label">Source documents</div>
+      ${linkHTML}
+    </div>
+  </div>`;
+}
+
+// --- PROJECTS TAB ---
+const allTags=[...new Set(PROJECTS.flatMap(p=>[...(p.primaryTags||[]),...(p.secondaryTags||[])]))].sort();
+const sel=document.getElementById("f-tag");
+allTags.forEach(t=>{const o=document.createElement("option");o.value=t;o.textContent=t;sel.appendChild(o);});
+
+function applyFilters(){
+  const pri=document.getElementById("f-priority").value;
+  const tag=document.getElementById("f-tag").value;
+  const minScore=+document.getElementById("f-score").value;
+  const filtered=PROJECTS.filter(p=>
+    (pri==="All"||p.priority===pri)&&
+    (p.autonomyScore||0)>=minScore&&
+    (tag==="All"||(p.primaryTags||[]).includes(tag)||(p.secondaryTags||[]).includes(tag))
+  );
+  document.getElementById("proj-count").textContent=`${filtered.length} of ${PROJECTS.length} projects`;
+  const grid=document.getElementById("projects-grid");
+  if(!filtered.length){grid.innerHTML=`<div style="grid-column:1/-1;padding:3rem;text-align:center;color:var(--text-3);font-size:13px">No projects match current filters.</div>`;return;}
+  grid.innerHTML=filtered.map(p=>`
+    <div class="proj-card" onclick="jumpToState('${p.state}')">
+      <div class="proj-meta">
+        <span class="proj-state">${p.state}</span>
+        <span class="pri-badge ${p.priority}">${p.priority}</span>
+        ${scoreBarHTML(p.autonomyScore)}
+      </div>
+      <div class="proj-name">${p.projectName}</div>
+      <div class="proj-desc">${p.descriptionShort.substring(0,150)}...</div>
+      <div class="proj-tags">${(p.primaryTags||[]).map(tagChipHTML).join("")}</div>
+      <div class="proj-cta">View on map ↗</div>
+    </div>`).join("");
+}
+
+function jumpToState(stateName){
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-map').classList.add('active');
+  document.querySelector('.tab-btn').classList.add('active');
+  selectedState=stateName;
+  d3.selectAll("path.state-path")
+    .attr("stroke",d=>FIPS[String(d.id).padStart(2,"0")]===stateName?"#1A1917":"#fff")
+    .attr("stroke-width",d=>FIPS[String(d.id).padStart(2,"0")]===stateName?2:0.7);
+  showDetail(stateName);
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+
+applyFilters();
+
+// --- SYNTHESIS ---
+(function(){
+  const s=SYNTHESIS;
+  const topStateHTML=s.topStates.map(ts=>`
+    <div class="top-state-item" onclick="jumpToState('${ts.state.split('/')[0].trim()}')">
+      <div class="ts-name">${ts.state} ↗</div>
+      <div class="ts-reason">${ts.reason}</div>
+    </div>`).join("");
+  const trendHTML=s.useCaseTrends.map(t=>`<div class="trend-item"><span class="trend-bullet">▸</span><span class="trend-text">${t}</span></div>`).join("");
+  const actionHTML=s.immediateActions.map((a,i)=>`<div class="action-item"><span class="action-num">${String(i+1).padStart(2,'0')}</span><span class="action-text">${a}</span></div>`).join("");
+  document.getElementById("synth-content").innerHTML=`
+    <div class="synth-alert">
+      <div class="synth-alert-label">Strategic insight</div>
+      <p>${s.strategicInsight}</p>
+    </div>
+    <div class="synth-grid">
+      <div class="synth-card">
+        <div class="synth-card-label">Top priority states</div>
+        ${topStateHTML}
+      </div>
+      <div class="synth-card">
+        <div class="synth-card-label">Use case trends</div>
+        ${trendHTML}
+      </div>
+    </div>
+    <div class="actions-card">
+      <div class="synth-card-label">Immediate AUVSI actions</div>
+      ${actionHTML}
+    </div>`;
+})();
+
+// --- INIT MAP ---
+initMap();
+</script>
+</body>
+</html>
